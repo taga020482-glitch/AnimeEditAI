@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -17,8 +18,11 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
@@ -30,6 +34,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (status == TextToSpeech.SUCCESS) {
             val res = tts?.setLanguage(Locale("ru", "RU"))
             ttsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED)
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    web.post { web.evaluateJavascript("window.onLineFinished && window.onLineFinished()", null) }
+                }
+                override fun onError(utteranceId: String?) {
+                    web.post { web.evaluateJavascript("window.onLineFinished && window.onLineFinished()", null) }
+                }
+            })
         }
     }
 
@@ -60,14 +73,66 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     inner class AnimeBridge {
         @JavascriptInterface
-        fun speakRole(text: String, roleType: Int) {
+        fun fetchFishAudio(reqId: String, text: String, roleId: Int) {
+            Thread {
+                try {
+                    val refId = when (roleId) {
+                        1 -> "b807eb02968e44258356a019b9a491e8" // Аслан
+                        2 -> "859e5ea22c9b4ef19f09ef55a69a5e44" // Старец
+                        3 -> "4fc46239da68494c9caf50466b28e320" // Враг
+                        else -> "7312c38557eb4fb384e3874e8e9cea67" // Рассказчик
+                    }
+                    val apiKey = "sk-fish-MSSY1rCVCfOq3brCj4QYqO0TAgtv0I3aXH6eEOvWlNi1QG11N"
+                    val json = JSONObject().apply {
+                        put("text", text)
+                        put("reference_id", refId)
+                        put("format", "mp3")
+                        put("mp3_bitrate", 128)
+                    }
+                    val conn = (URL("https://fish.audio").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        setRequestProperty("Authorization", "Bearer $apiKey")
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("model", "s1")
+                        doOutput = true
+                        connectTimeout = 15000
+                        readTimeout = 20000
+                    }
+                    conn.outputStream.use { it.write(json.toString().toByteArray()) }
+                    if (conn.responseCode in 200..299) {
+                        val audioBytes = conn.inputStream.readBytes()
+                        val b64 = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
+                        web.post {
+                            web.evaluateJavascript("window.onFishReady && window.onFishReady('$reqId', '$b64')", null)
+                        }
+                    } else {
+                        web.post {
+                            web.evaluateJavascript("window.onFishReady && window.onFishReady('$reqId', '')", null)
+                        }
+                    }
+                } catch (e: Exception) {
+                    web.post {
+                        web.evaluateJavascript("window.onFishReady && window.onFishReady('$reqId', '')", null)
+                    }
+                }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun speakFallback(text: String, roleType: Int) {
             if (ttsReady && text.isNotBlank()) {
                 when (roleType) {
-                    1 -> { tts?.setPitch(0.82f); tts?.setSpeechRate(1.0f) }
-                    2 -> { tts?.setPitch(1.18f); tts?.setSpeechRate(1.05f) }
-                    else -> { tts?.setPitch(0.95f); tts?.setSpeechRate(0.96f) }
+                    1 -> { tts?.setPitch(0.84f); tts?.setSpeechRate(1.0f) }
+                    2 -> { tts?.setPitch(0.75f); tts?.setSpeechRate(0.92f) }
+                    3 -> { tts?.setPitch(0.90f); tts?.setSpeechRate(1.05f) }
+                    else -> { tts?.setPitch(0.95f); tts?.setSpeechRate(0.98f) }
                 }
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "anime_line")
+                val params = Bundle()
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "line_end")
+            } else {
+                web.postDelayed({
+                    web.evaluateJavascript("window.onLineFinished && window.onLineFinished()", null)
+                }, 3500)
             }
         }
 
@@ -144,7 +209,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         web.webChromeClient = WebChromeClient()
 
         val htmlCode = """
-<!DOCTYPE html>
+        <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -155,7 +220,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     .setup { padding: 8px 12px; background: #10101a; border-bottom: 1px solid #222236; display: flex; flex-direction: column; gap: 6px; }
     .row { display: flex; gap: 6px; }
     textarea, input, select { background: #191928; border: 1px solid #32324d; border-radius: 10px; padding: 7px 10px; color: #fff; font-size: 12px; outline: none; }
-    textarea { width: 100%; height: 48px; resize: none; line-height: 1.3; }
+    textarea { width: 100%; height: 50px; resize: none; line-height: 1.3; }
     input { flex: 1; }
     select { width: 92px; font-weight: 700; color: #00f0ff; }
     button { background: linear-gradient(135deg, #ff2a55, #7928ca); border: none; border-radius: 10px; color: #fff; font-weight: 700; padding: 8px 12px; font-size: 12px; cursor: pointer; }
@@ -170,9 +235,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 </head>
 <body>
   <div class="setup">
-    <textarea id="castBible" placeholder="Персонажи с новой строки (Имя: точная внешность):&#10;Герой: атлетичный парень, тёмный wolf cut, шрам, чёрный плащ&#10;Соперник: высокий блондин, острый взгляд, белая форма"></textarea>
+    <textarea id="castBible" placeholder="Персонажи (Имя: внешность):&#10;Аслан: атлетичный парень, тёмный wolf cut, шрам, чёрный плащ&#10;Старец: седой мастер, борода, тёмное кимоно, посох&#10;Враг: высокий соперник, белые волосы, белый плащ с золотом"></textarea>
     <div class="row">
-      <input id="storyPlot" placeholder="Сюжет серии (кто что делает)..." />
+      <input id="storyPlot" placeholder="Сюжет серии (главы и события)..." />
       <select id="durSelect">
         <option value="60">1 мин</option>
         <option value="300">5 мин</option>
@@ -186,7 +251,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
   <div class="stage-wrap">
     <div id="hudTop">
-      <span class="badge" id="status">Впиши персонажей и сюжет</span>
+      <span class="badge" id="status">Fish Audio подключён</span>
       <span class="badge" id="timerBadge">00:00 / 01:00</span>
     </div>
     <canvas id="cv" width="540" height="960"></canvas>
@@ -194,17 +259,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
   <div class="controls">
     <button class="sec" id="btnFx">Эффект: Ветер</button>
-    <button class="sec" id="btnVoice">Голос: ВКЛ</button>
+    <button class="sec" id="btnVoice">Fish TTS: ВКЛ</button>
     <button class="sec" id="btnMusic">OST</button>
     <button class="rec" id="btnSave">Запись</button>
   </div>
-  <audio id="bgm" loop></audio><script>
+  <audio id="bgm" loop></audio>
+  <audio id="voicePlayer"></audio>
+  <script>
     const cv = document.getElementById('cv');
     const ctx = cv.getContext('2d');
     const W = cv.width, H = cv.height;
     const statusEl = document.getElementById('status');
     const timerEl = document.getElementById('timerBadge');
     const bgm = document.getElementById('bgm');
+    const voicePlayer = document.getElementById('voicePlayer');
 
     const API_URL = atob("aHR0cHM6Ly9nZW4ucG9sbGluYXRpb25zLmFpL3YxL2NoYXQvY29tcGxldGlvbnM=");
     const IMG_BASE = atob("aHR0cHM6Ly9nZW4ucG9sbGluYXRpb25zLmFpL2ltYWdlLw==");
@@ -216,12 +284,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     let totalDuration = 60;
     let elapsedTotal = 0;
     let sceneElapsed = 0;
-    let sceneDuration = 7.0;
+    let canAdvanceScene = true;
     let episodeAct = 1;
     let fixedSeed = 42771;
     let voiceOn = true;
     let fxMode = 'wind';
     let storyMemory = [];
+    const pendingFish = {};
 
     const particles = Array.from({ length: 75 }, () => ({
       x: Math.random() * W, y: Math.random() * H,
@@ -249,17 +318,55 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     document.getElementById('btnVoice').onclick = () => {
       voiceOn = !voiceOn;
-      document.getElementById('btnVoice').textContent = 'Голос: ' + (voiceOn ? 'ВКЛ' : 'ВЫКЛ');
-      if (!voiceOn) window.AndroidAnime?.stopSpeak();
+      document.getElementById('btnVoice').textContent = 'Fish TTS: ' + (voiceOn ? 'ВКЛ' : 'ВЫКЛ');
+      if (!voiceOn) {
+        voicePlayer.pause();
+        window.AndroidAnime?.stopSpeak();
+        canAdvanceScene = true;
+      }
     };
 
     document.getElementById('btnMusic').onclick = () => window.AndroidAnime?.pickAudio();
     window.setMusicBase64 = (b64) => {
       bgm.src = "data:audio/mp3;base64," + b64;
-      bgm.volume = 0.35;
+      bgm.volume = 0.28;
       bgm.play().catch(() => {});
       statusEl.textContent = "Саундтрек подключён";
     };
+
+    window.onLineFinished = () => {
+      setTimeout(() => { canAdvanceScene = true; }, 450);
+    };
+
+    voicePlayer.onended = () => {
+      setTimeout(() => { canAdvanceScene = true; }, 450);
+    };
+    voicePlayer.onerror = () => {
+      setTimeout(() => { canAdvanceScene = true; }, 500);
+    };
+
+    window.onFishReady = (reqId, b64) => {
+      if (pendingFish[reqId]) {
+        pendingFish[reqId](b64);
+        delete pendingFish[reqId];
+      }
+    };
+
+    function getFishVoice(text, roleId) {
+      return new Promise((resolve) => {
+        if (!text || !window.AndroidAnime) { resolve(""); return; }
+        const reqId = "f_" + Date.now() + "_" + Math.floor(Math.random() * 9999);
+        const timer = setTimeout(() => {
+          delete pendingFish[reqId];
+          resolve("");
+        }, 16000);
+        pendingFish[reqId] = (b64) => {
+          clearTimeout(timer);
+          resolve(b64 || "");
+        };
+        window.AndroidAnime.fetchFishAudio(reqId, text, roleId);
+      });
+    }
 
     function loadImage(url) {
       return new Promise((resolve) => {
@@ -272,18 +379,19 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     async function generateNextBatch() {
       if (!isPlaying) return;
-      const castRaw = document.getElementById('castBible').value.trim() || "Герой: атлетичный воин с причёской wolf cut в тёмном плаще";
+      const castRaw = document.getElementById('castBible').value.trim() || "Аслан: атлетичный парень, тёмный wolf cut, шрам, чёрный плащ";
       const plotRaw = document.getElementById('storyPlot').value.trim() || "путь героя через горные вершины";
 
       try {
         statusEl.textContent = "Пишу Акт " + episodeAct + "...";
         const sys = "Ты режиссёр 2D-аниме (стиль MAPPA / Ufotable). " +
           "Утверждённый реестр персонажей (СТРОГО СОБЛЮДАЙ ВНЕШНОСТЬ КАЖДОГО ИЗ НИХ): \n" + castRaw + "\n" +
-          "Сюжет серии: '" + plotRaw + "'. Прошлые события: " + JSON.stringify(storyMemory.slice(-3)) + ". " +
-          "Напиши следующие 3 последовательные сцены (Акт " + episodeAct + "). " +
+          "Общий сюжет: '" + plotRaw + "'. " +
+          "УЖЕ ПРОИЗОШЕДШИЕ СОБЫТИЯ (КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО ПОВТОРЯТЬ ИЛИ ПЕРЕСКАЗЫВАТЬ ИХ, ДВИГАЙ СЮЖЕТ ТОЛЬКО ВПЕРЁД): " + JSON.stringify(storyMemory.slice(-10)) + ". " +
+          "Напиши следующие 3 НОВЫЕ последовательные сцены (Акт " + episodeAct + "). " +
           "Верни ТОЛЬКО JSON-массив из 3 объектов без markdown: " +
-          "[{\"chars_en\":\"точное переведённое на английский описание внешности ТОЛЬКО тех персонажей из реестра, которые есть в этом кадре (сохраняй причёску, одежду, шрамы, телосложение до мелочей)\",\"action_en\":\"действие, композиция и фон в стиле 2d japanese anime cel shading на английском\",\"speaker\":\"Имя говорящего или Автор\",\"role\":1,\"line\":\"реплика на русском для озвучки (1 предложение)\"}] " +
-          "(где role: 1=главный герой, 2=другой персонаж, 0=автор).";
+          "[{\"chars_en\":\"точное описание внешности персонажей в кадре на английском (сохраняй причёску, одежду, шрамы)\",\"action_en\":\"действие, ракурс и фон на английском (избегай сплетения рук)\",\"speaker\":\"Имя говорящего\",\"role\":1,\"line\":\"новая реплика на русском без повторов (1-2 предложения)\"}] " +
+          "(где role: 1=Аслан/главный герой, 2=Старец/наставник, 3=Враг/соперник, 0=Рассказчик/Автор).";
 
         const res = await fetch(API_URL, {
           method: "POST",
@@ -293,7 +401,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             reasoning_effort: "none",
             messages: [
               { role: "system", content: sys },
-              { role: "user", content: "Создай 3 сцены продолжения серии." }
+              { role: "user", content: "Напиши 3 новых шага развития сюжета вперёд." }
             ]
           })
         });
@@ -309,21 +417,29 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
           const fullSub = spk + (item.line || "");
           storyMemory.push(fullSub);
 
-          const fullPrompt = "2d japanese anime screenshot, MAPPA studio style, cel shaded, sharp ink lineart, strict character design consistency: " +
+          const fullPrompt = "2d japanese anime screenshot, MAPPA studio style, cel shaded, sharp ink lineart, anatomically correct, two arms, five fingers per hand, clean hands, well-proportioned body, no extra limbs, no mutated hands: " +
             (item.chars_en || "") + ", " + (item.action_en || "") + ", no 3d, no photorealism";
           const url = IMG_BASE + encodeURIComponent(fullPrompt) + "?model=flux&width=540&height=960&seed=" + fixedSeed + "&nologo=true&key=" + KEY;
-          const img = await loadImage(url);
+
+          // Загружаем картинку и живой голос Fish Audio одновременно!
+          const [img, fishB64] = await Promise.all([
+            loadImage(url),
+            getFishVoice(item.line || "", item.role ?? 0)
+          ]);
+
           if (img) {
-            queue.push({ img, sub: fullSub, speakText: item.line || "", role: item.role || 0 });
+            queue.push({ img, sub: fullSub, speakText: item.line || "", role: item.role ?? 0, audioB64: fishB64 });
             statusEl.textContent = "В буфере сцен: " + queue.length;
           }
         }
       } catch (e) {
         statusEl.textContent = "Подгрузка следующей сцены...";
       }
-    }document.getElementById('btnStart').onclick = async () => {
+    }
+    document.getElementById('btnStart').onclick = async () => {
       if (isPlaying) {
         isPlaying = false;
+        voicePlayer.pause();
         window.AndroidAnime?.stopSpeak();
         document.getElementById('btnStart').textContent = "Пуск";
         statusEl.textContent = "Серия остановлена";
@@ -331,7 +447,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
       }
       totalDuration = parseInt(document.getElementById('durSelect').value, 10);
       elapsedTotal = 0;
-      sceneElapsed = 999;
+      sceneElapsed = 0;
+      canAdvanceScene = true;
       episodeAct = 1;
       queue = [];
       storyMemory = [];
@@ -406,29 +523,41 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         if (elapsedTotal >= totalDuration) {
           isPlaying = false;
+          voicePlayer.pause();
           window.AndroidAnime?.stopSpeak();
           document.getElementById('btnStart').textContent = "Пуск";
           statusEl.textContent = "Серия завершена!";
         }
 
         sceneElapsed += dt;
-        if (sceneElapsed >= sceneDuration && queue.length > 0) {
+        // Страховочный таймер 14 сек на случай сбоя звука, но обычно переход срабатывает сразу по окончанию речи!
+        if ((canAdvanceScene || sceneElapsed >= 14.0) && queue.length > 0) {
           currentScene = queue.shift();
           sceneElapsed = 0;
-          sceneDuration = Math.max(5.5, Math.min(10.0, (currentScene.speakText.length * 0.08) + 3.0));
+          canAdvanceScene = false;
+
           if (voiceOn && currentScene.speakText) {
-            window.AndroidAnime?.speakRole(currentScene.speakText, currentScene.role);
+            if (currentScene.audioB64 && currentScene.audioB64.length > 50) {
+              voicePlayer.src = "data:audio/mp3;base64," + currentScene.audioB64;
+              voicePlayer.play().catch(() => {
+                window.AndroidAnime?.speakFallback(currentScene.speakText, currentScene.role);
+              });
+            } else {
+              window.AndroidAnime?.speakFallback(currentScene.speakText, currentScene.role);
+            }
+          } else {
+            setTimeout(() => { canAdvanceScene = true; }, 3500);
           }
         }
 
-        if (queue.length <= 1 && !fetchingMore && isPlaying) {
+        if (queue.length <= 2 && !fetchingMore && isPlaying) {
           fetchingMore = true;
           generateNextBatch().finally(() => { fetchingMore = false; });
         }
       }
 
       if (currentScene && currentScene.img) {
-        const progress = Math.min(1, sceneElapsed / sceneDuration);
+        const progress = Math.min(1, sceneElapsed / 7.0);
         const zoom = 1.03 + progress * 0.11;
         const panX = Math.sin(progress * Math.PI) * 14;
 
