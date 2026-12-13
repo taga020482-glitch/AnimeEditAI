@@ -77,19 +77,20 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             Thread {
                 try {
                     val refId = when (roleId) {
-                        1 -> "b807eb02968e44258356a019b9a491e8" // Аслан
-                        2 -> "859e5ea22c9b4ef19f09ef55a69a5e44" // Старец
-                        3 -> "4fc46239da68494c9caf50466b28e320" // Враг
-                        else -> "7312c38557eb4fb384e3874e8e9cea67" // Рассказчик
+                        1 -> "b807eb02968e44258356a019b9a491e8"
+                        2 -> "859e5ea22c9b4ef19f09ef55a69a5e44"
+                        3 -> "4fc46239da68494c9caf50466b28e320"
+                        else -> "7312c38557eb4fb384e3874e8e9cea67"
                     }
                     val apiKey = "sk-fish-MSSY1rCVCfOq3brCj4QYqO0TAgtv0I3aXH6eEOvWlNi1QG11N"
+                    val fishUrl = String(Base64.decode("aHR0cHM6Ly9hcGkuZmlzaC5hdWRpby92MS90dHM=", Base64.DEFAULT))
                     val json = JSONObject().apply {
                         put("text", text)
                         put("reference_id", refId)
                         put("format", "mp3")
                         put("mp3_bitrate", 128)
                     }
-                    val conn = (URL("https://fish.audio").openConnection() as HttpURLConnection).apply {
+                    val conn = (URL(fishUrl).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         setRequestProperty("Authorization", "Bearer $apiKey")
                         setRequestProperty("Content-Type", "application/json")
@@ -264,8 +265,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     <button class="rec" id="btnSave">Запись</button>
   </div>
   <audio id="bgm" loop></audio>
-  <audio id="voicePlayer"></audio>
-  <script>
+  <audio id="voicePlayer"></audio><script>
     const cv = document.getElementById('cv');
     const ctx = cv.getContext('2d');
     const W = cv.width, H = cv.height;
@@ -421,7 +421,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             (item.chars_en || "") + ", " + (item.action_en || "") + ", no 3d, no photorealism";
           const url = IMG_BASE + encodeURIComponent(fullPrompt) + "?model=flux&width=540&height=960&seed=" + fixedSeed + "&nologo=true&key=" + KEY;
 
-          // Загружаем картинку и живой голос Fish Audio одновременно!
           const [img, fishB64] = await Promise.all([
             loadImage(url),
             getFishVoice(item.line || "", item.role ?? 0)
@@ -435,8 +434,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
       } catch (e) {
         statusEl.textContent = "Подгрузка следующей сцены...";
       }
-    }
-    document.getElementById('btnStart').onclick = async () => {
+    }document.getElementById('btnStart').onclick = async () => {
       if (isPlaying) {
         isPlaying = false;
         voicePlayer.pause();
@@ -530,7 +528,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         sceneElapsed += dt;
-        // Страховочный таймер 14 сек на случай сбоя звука, но обычно переход срабатывает сразу по окончанию речи!
         if ((canAdvanceScene || sceneElapsed >= 14.0) && queue.length > 0) {
           currentScene = queue.shift();
           sceneElapsed = 0;
