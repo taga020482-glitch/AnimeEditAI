@@ -142,8 +142,7 @@ class MainActivity : AppCompatActivity() {
     <button class="sec" id="btnMusic">Музыка</button>
     <button class="rec" id="btnSave">Сохранить</button>
   </div>
-  <audio id="bgm" loop></audio>
-<script>
+  <audio id="bgm" loop></audio> <script>
     const cv = document.getElementById('cv');
     const ctx = cv.getContext('2d');
     const W = cv.width, H = cv.height;
@@ -180,7 +179,6 @@ class MainActivity : AppCompatActivity() {
     function loadImage(url) {
       return new Promise((resolve) => {
         const img = new Image();
-        img.crossOrigin = "anonymous";
         img.onload = () => resolve(img);
         img.onerror = () => resolve(null);
         img.src = url;
@@ -217,7 +215,7 @@ class MainActivity : AppCompatActivity() {
         for (let i = 0; i < plan.length; i++) {
           statusEl.textContent = "Рисую сцену " + (i + 2) + "/5...";
           const seed = Math.floor(Math.random() * 99999);
-          const url = IMG_BASE + encodeURIComponent(plan[i].en) + "?model=flux&width=540&height=960&seed=" + seed + "&nologo=true";
+          const url = IMG_BASE + encodeURIComponent(plan[i].en) + "?model=flux&width=540&height=960&seed=" + seed + "&nologo=true&key=" + KEY;
           const img = await loadImage(url);
           if (img) loaded.push({ img, sub: plan[i].sub || "" });
         }
