@@ -130,7 +130,7 @@ class MainActivity : AppCompatActivity() {
 </head>
 <body>
   <div class="top-bar">
-    <input id="prompt" placeholder="Опиши аниме-эдит (напр: Герой под дождём в Токио)..." />
+    <input id="prompt" placeholder="Опиши 2D аниме-эдит (напр: Воин на скале в грозу)..." />
     <button id="btnGen">Создать</button>
   </div>
   <div class="stage-wrap">
@@ -142,7 +142,7 @@ class MainActivity : AppCompatActivity() {
     <button class="sec" id="btnMusic">Музыка</button>
     <button class="rec" id="btnSave">Сохранить</button>
   </div>
-  <audio id="bgm" loop></audio> <script>
+  <audio id="bgm" loop></audio><script>
     const cv = document.getElementById('cv');
     const ctx = cv.getContext('2d');
     const W = cv.width, H = cv.height;
@@ -188,12 +188,12 @@ class MainActivity : AppCompatActivity() {
     document.getElementById('btnGen').onclick = async () => {
       const userIdea = document.getElementById('prompt').value.trim();
       if (!userIdea) return;
-      statusEl.textContent = "1/5 Пишу сценарий эдита...";
+      statusEl.textContent = "1/5 Пишу сценарий 2D-эдита...";
 
       try {
-        const sys = "Ты режиссёр аниме-эдитов TikTok. Разбей идею пользователя на 4 динамичные сцены. " +
+        const sys = "Ты режиссёр 2D аниме-эдитов (стиль студий MAPPA и Ufotable). Разбей идею на 4 динамичные сцены. " +
           "Верни ТОЛЬКО JSON-массив из 4 объектов без markdown: " +
-          "[{\"en\":\"подробный английский промпт в стиле dark anime, cinematic lighting, 8k, dramatic\",\"sub\":\"короткая эпичная фраза на русском для субтитров\"}]";
+          "[{\"en\":\"2d anime key visual, cel shaded, flat anime coloring, sharp lineart, MAPPA anime style, dramatic lighting, описание сцены на английском\",\"sub\":\"короткая фраза максимум 3 слова на русском\"}]";
 
         const res = await fetch(API_URL, {
           method: "POST",
@@ -213,9 +213,10 @@ class MainActivity : AppCompatActivity() {
 
         const loaded = [];
         for (let i = 0; i < plan.length; i++) {
-          statusEl.textContent = "Рисую сцену " + (i + 2) + "/5...";
+          statusEl.textContent = "Рисую 2D сцену " + (i + 2) + "/5...";
           const seed = Math.floor(Math.random() * 99999);
-          const url = IMG_BASE + encodeURIComponent(plan[i].en) + "?model=flux&width=540&height=960&seed=" + seed + "&nologo=true&key=" + KEY;
+          const animePrompt = "2d japanese anime screenshot, cel shading, hand drawn anime lineart, ufotable style, no 3d, no realism, " + plan[i].en;
+          const url = IMG_BASE + encodeURIComponent(animePrompt) + "?model=flux&width=540&height=960&seed=" + seed + "&nologo=true&key=" + KEY;
           const img = await loadImage(url);
           if (img) loaded.push({ img, sub: plan[i].sub || "" });
         }
@@ -224,7 +225,7 @@ class MainActivity : AppCompatActivity() {
           scenes = loaded;
           curIdx = 0; sceneTime = 0; flash = 1.0; shake = 1.0;
           if (bgm.src) bgm.play().catch(() => {});
-          statusEl.textContent = "Эдит готов! Жми «Сохранить» для экспорта";
+          statusEl.textContent = "2D-эдит готов! Жми «Сохранить»";
         } else {
           statusEl.textContent = "Не удалось загрузить кадры, попробуй ещё раз";
         }
@@ -293,12 +294,13 @@ class MainActivity : AppCompatActivity() {
         ctx.fillRect(0, 0, W, H);
 
         if (sc.sub) {
-          ctx.font = "900 26px sans-serif";
+          ctx.font = "900 22px sans-serif";
           ctx.textAlign = "center";
-          ctx.fillStyle = "rgba(0,0,0,0.8)";
-          ctx.fillText(sc.sub.toUpperCase(), W * 0.5 + 2, H - 118);
+          const txt = sc.sub.toUpperCase();
+          ctx.fillStyle = "rgba(0,0,0,0.85)";
+          ctx.fillText(txt, W * 0.5 + 2, H - 118, W - 44);
           ctx.fillStyle = "#ffffff";
-          ctx.fillText(sc.sub.toUpperCase(), W * 0.5, H - 120);
+          ctx.fillText(txt, W * 0.5, H - 120, W - 44);
         }
       }
 
