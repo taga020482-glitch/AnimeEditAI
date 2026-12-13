@@ -1,0 +1,194 @@
+  <script>
+    const cv = document.getElementById('cv');
+    const ctx = cv.getContext('2d');
+    const W = cv.width, H = cv.height;
+    const statusEl = document.getElementById('status');
+    const bgm = document.getElementById('bgm');
+
+    const API_URL = atob("aHR0cHM6Ly9nZW4ucG9sbGluYXRpb25zLmFpL3YxL2NoYXQvY29tcGxldGlvbnM=");
+    const IMG_BASE = atob("aHR0cHM6Ly9nZW4ucG9sbGluYXRpb25zLmFpL2ltYWdlLw==");
+    const KEY = "sk_qwKV6FlQMuxpw187l4w9dZsXyCjCezyA";
+
+    let scenes = []; // { img, sub }
+    let weatherMode = 'rain'; // 'rain' | 'sparks' | 'none'
+    let curIdx = 0, sceneTime = 0, flash = 0, shake = 0;
+
+    const particles = Array.from({ length: 90 }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      vy: 6 + Math.random() * 10, vx: -1.5 + Math.random() * 3,
+      len: 10 + Math.random() * 14
+    }));
+
+    document.getElementById('btnWeather').onclick = () => {
+      weatherMode = weatherMode === 'rain' ? 'sparks' : (weatherMode === 'sparks' ? 'none' : 'rain');
+      const names = { rain: 'Дождь', sparks: 'Искры', none: 'Чисто' };
+      document.getElementById('btnWeather').textContent = 'Погода: ' + names[weatherMode];
+    };
+
+    document.getElementById('btnMusic').onclick = () => window.AndroidEdit?.pickAudio();
+    window.setMusicBase64 = (b64) => {
+      bgm.src = "data:audio/mp3;base64," + b64;
+      bgm.play().catch(() => {});
+      statusEl.textContent = "Трек подключён!";
+    };
+
+    function loadImage(url) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = url;
+      });
+    }
+
+    document.getElementById('btnGen').onclick = async () => {
+      const userIdea = document.getElementById('prompt').value.trim();
+      if (!userIdea) return;
+      statusEl.textContent = "1/5 Пишу сценарий эдита...";
+
+      try {
+        const sys = "Ты режиссёр аниме-эдитов TikTok. Разбей идею пользователя на 4 динамичные сцены. " +
+          "Верни ТОЛЬКО JSON-массив из 4 объектов без markdown: " +
+          "[{\"en\":\"подробный английский промпт в стиле dark anime, cinematic lighting, 8k, dramatic\",\"sub\":\"короткая эпичная фраза на русском для субтитров\"}]";
+
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + KEY, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: "openai-fast",
+            reasoning_effort: "none",
+            messages: [
+              { role: "system", content: sys },
+              { role: "user", content: userIdea }
+            ]
+          })
+        });
+        const data = await res.json();
+        const raw = data.choices[0].message.content.replace(/```json|```/g, "").trim();
+        const plan = JSON.parse(raw);
+
+        const loaded = [];
+        for (let i = 0; i < plan.length; i++) {
+          statusEl.textContent = `Рисую сцену ${i + 2}/5...`;
+          const seed = Math.floor(Math.random() * 99999);
+          const url = `${IMG_BASE}${encodeURIComponent(plan[i].en)}?model=flux&width=540&height=960&seed=${seed}&nologo=true`;
+          const img = await loadImage(url);
+          if (img) loaded.push({ img, sub: plan[i].sub || "" });
+        }
+
+        if (loaded.length > 0) {
+          scenes = loaded;
+          curIdx = 0; sceneTime = 0; flash = 1.0; shake = 1.0;
+          if (bgm.src) bgm.play().catch(() => {});
+          statusEl.textContent = "Эдит готов! Жми «Сохранить» для экспорта";
+        } else {
+          statusEl.textContent = "Не удалось загрузить кадры, попробуй ещё раз";
+        }
+      } catch (e) {
+        statusEl.textContent = "Ошибка генерации, проверь сеть";
+      }
+    };
+
+    // Запись 10-секундного ролика с холста в файл
+    document.getElementById('btnSave').onclick = () => {
+      if (scenes.length === 0) return;
+      statusEl.textContent = "Идёт запись видео (8 сек)...";
+      curIdx = 0; sceneTime = 0; flash = 1.0;
+      const stream = cv.captureStream(60);
+      const rec = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' });
+      const chunks = [];
+      rec.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      rec.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          window.AndroidEdit?.saveVideo(reader.result);
+          statusEl.textContent = "Видео отправлено в Загрузки!";
+        };
+        reader.readAsDataURL(blob);
+      };
+      rec.start();
+      setTimeout(() => rec.stop(), 8000);
+    };
+
+    let last = performance.now();
+    function render(now) {
+      requestAnimationFrame(render);
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+
+      ctx.fillStyle = "#050508";
+      ctx.fillRect(0, 0, W, H);
+
+      if (scenes.length > 0) {
+        sceneTime += dt;
+        if (sceneTime >= 2.0) {
+          sceneTime = 0;
+          curIdx = (curIdx + 1) % scenes.length;
+          flash = 0.85;
+          shake = 1.0;
+        }
+
+        const sc = scenes[curIdx];
+        const zoom = 1.0 + (sceneTime / 2.0) * 0.16;
+        const sx = shake > 0 ? (Math.random() - 0.5) * 22 * shake : 0;
+        const sy = shake > 0 ? (Math.random() - 0.5) * 22 * shake : 0;
+        shake = Math.max(0, shake - dt * 3.5);
+
+        ctx.save();
+        ctx.translate(W * 0.5 + sx, H * 0.5 + sy);
+        ctx.scale(zoom, zoom);
+        ctx.drawImage(sc.img, -W * 0.5, -H * 0.5, W, H);
+        ctx.restore();
+
+        // Кинематографическая виньетка сверху и снизу
+        const grad = ctx.createLinearGradient(0, 0, 0, H);
+        grad.addColorStop(0, "rgba(0,0,0,0.65)");
+        grad.addColorStop(0.25, "rgba(0,0,0,0)");
+        grad.addColorStop(0.75, "rgba(0,0,0,0)");
+        grad.addColorStop(1, "rgba(0,0,0,0.85)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Эпичные субтитры в стиле TikTok Edit
+        if (sc.sub) {
+          ctx.font = "900 26px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = "rgba(0,0,0,0.8)";
+          ctx.fillText(sc.sub.toUpperCase(), W * 0.5 + 2, H - 118);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(sc.sub.toUpperCase(), W * 0.5, H - 120);
+        }
+      }
+
+      // Дождь или неоновые искры
+      if (weatherMode !== 'none') {
+        for (let p of particles) {
+          p.y += (weatherMode === 'rain' ? p.vy * 1.8 : -p.vy * 0.6) * dt * 60;
+          p.x += (weatherMode === 'rain' ? -2.2 : p.vx) * dt * 60;
+          if (p.y > H) { p.y = -20; p.x = Math.random() * W; }
+          if (p.y < -20) { p.y = H + 20; p.x = Math.random() * W; }
+
+          if (weatherMode === 'rain') {
+            ctx.strokeStyle = "rgba(180, 220, 255, 0.45)";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 3, p.y + p.len); ctx.stroke();
+          } else {
+            ctx.fillStyle = "rgba(255, 110, 40, 0.85)";
+            ctx.beginPath(); ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      }
+
+      // Белая вспышка на склейке кадров (Beat Flash)
+      if (flash > 0) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${flash})`;
+        ctx.fillRect(0, 0, W, H);
+        flash = Math.max(0, flash - dt * 2.8);
+      }
+    }
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
